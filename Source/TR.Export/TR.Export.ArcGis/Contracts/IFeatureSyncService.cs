@@ -7,7 +7,8 @@ namespace TR.Export.ArcGis.Contracts;
 /// <see cref="FeatureServiceOptions"/>) match a drawing's features. Each feature goes to the layer matching its
 /// geometry type.
 /// Reads the layers' records for the drawing first (no edits while reading), compares them by uid and content hash,
-/// then sends adds, updates and deletes per layer. Deletes: with <see cref="SyncRequest.DeleteMissing"/> every record
+/// then sends adds, updates and deletes per layer. Only records whose origin is exactly the request's origin are ever
+/// updated or deleted (checked on the query, on every row read, and on every edit before sending). Deletes: with <see cref="SyncRequest.DeleteMissing"/> every record
 /// without a feature; always the old record of a feature that moved to another layer.
 /// </summary>
 public interface IFeatureSyncService
@@ -25,6 +26,10 @@ public interface IFeatureSyncService
     /// configured.
     /// </exception>
     /// <exception cref="NotSupportedException">A feature has no geometry, so it fits no layer.</exception>
+    /// <exception cref="OriginSafetyException">
+    /// The origin is empty, a feature has another origin, or an edit would target a record not read for this origin.
+    /// Thrown before anything is written.
+    /// </exception>
     /// <exception cref="OperationCanceledException">Cancelled. If cancelled while writing, batches already sent stay applied.</exception>
     Task<SyncSummary> SynchronizeAsync(SyncRequest request, CancellationToken cancellationToken);
 }

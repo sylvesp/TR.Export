@@ -102,6 +102,23 @@ The export is a synchronization; the layers end up matching the drawing.
 The result message gives the added / updated / unchanged / deleted counts, plus the number of selected entities
 that were skipped because their type is not exportable.
 
+**Only this drawing's records are ever touched.** Updates and deletes go by object id, and every one of them must
+come from a record of this drawing's `origin`. This is enforced in four places, and each check throws
+`OriginSafetyException` before anything is written:
+
+1. **Query:** only `origin = '<drawing file name>'` is asked for.
+2. **Every row read:** its `origin` must equal the drawing file name exactly (ordinal, case-sensitive). Other rows
+   are ignored, because a server may compare more loosely, e.g. case-insensitively.
+3. **The request:** the origin must not be empty, and every feature must carry that origin.
+4. **Every edit:** before the first write in any layer, each update and delete must target a record read in step 2.
+
+Adds never touch existing records. `TREXPORTDELETE` / `DeleteAllExport` use the same path with no features.
+
+**Known limitation: drawing file names must be unique per feature service.** The origin is the file name only, so
+two drawings with the same name in different folders count as one drawing. All and `TREXPORTDELETE` would delete
+the other's records, and identical uids would overwrite each other. This is accepted for now; the fix would be a
+different drawing identity, either the full path or a unique id stored in the drawing.
+
 **Failed entities don't stop the export.** An entity fails when its feature can't be built (geometry, projection or
 an AutoCAD error) or when the service rejects its add or update. The run goes on with the others and still ends Ok;
 the result lists the failed handles (`ExportResult.Failures`, `SyncReport.FailedHandles`) and the message names the

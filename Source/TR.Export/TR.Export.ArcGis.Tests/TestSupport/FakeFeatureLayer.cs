@@ -44,6 +44,15 @@ internal sealed class FakeFeatureLayer
     /// <summary>Records of the polygons layer (id 2).</summary>
     public IReadOnlyList<RemoteRecord> PolygonRecords { get; init; } = [];
 
+    /// <summary>The origin of the layers' own records; the tests synchronize this origin.</summary>
+    public const string Origin = "test.dwg";
+
+    /// <summary>
+    /// Records of other drawings in the lines layer, returned by every query even though their origin does not match:
+    /// they stand for a server that compares more loosely (e.g. case-insensitively) than the synchronization.
+    /// </summary>
+    public IReadOnlyList<(RemoteRecord Record, string Origin)> ForeignLineRecords { get; init; } = [];
+
     /// <summary>Positions (0-based) in an applyEdits request's adds that the fake rejects; it accepts all others.</summary>
     public IReadOnlySet<int> RejectedAdds { get; init; } = new HashSet<int>();
 
@@ -93,10 +102,11 @@ internal sealed class FakeFeatureLayer
         extent = Wkids[layerId] is { } wkid ? new { spatialReference = new { wkid } } : null,
     });
 
-    private IReadOnlyList<RemoteRecord> RecordsOf(int layerId) => layerId switch
+    /// <summary>The layer's rows: its records with origin <see cref="Origin"/>, then the foreign ones (lines only).</summary>
+    private List<(RemoteRecord Record, string Origin)> RecordsOf(int layerId) => layerId switch
     {
-        1 => _lineRecords,
-        2 => PolygonRecords,
+        1 => [.. _lineRecords.Select(record => (record, Origin)), .. ForeignLineRecords],
+        2 => [.. PolygonRecords.Select(record => (record, Origin))],
         _ => [],
     };
 
@@ -104,20 +114,22 @@ internal sealed class FakeFeatureLayer
     private static int LayerIdOf(string path) =>
         int.Parse(path.Split("/FeatureServer/")[1].Split('/')[0], CultureInfo.InvariantCulture);
 
-    private static string QueryPage(IReadOnlyList<RemoteRecord> records, string body)
+    /// <summary>Pages the rows. Ignores the where clause, like a server whose comparison is looser than ours.</summary>
+    private static string QueryPage(List<(RemoteRecord Record, string Origin)> rows, string body)
     {
         var offset = int.Parse(FeatureServiceStub.FormValue(body, "resultOffset")!, CultureInfo.InvariantCulture);
         var count = int.Parse(FeatureServiceStub.FormValue(body, "resultRecordCount")!, CultureInfo.InvariantCulture);
 
-        var features = records.Skip(offset).Take(count).Select(record => new { attributes = ToAttributes(record) });
-        return JsonSerializer.Serialize(new { features, exceededTransferLimit = offset + count < records.Count });
+        var features = rows.Skip(offset).Take(count).Select(row => new { attributes = ToAttributes(row.Record, row.Origin) });
+        return JsonSerializer.Serialize(new { features, exceededTransferLimit = offset + count < rows.Count });
     }
 
-    private static Dictionary<string, object?> ToAttributes(RemoteRecord record) => new()
+    private static Dictionary<string, object?> ToAttributes(RemoteRecord record, string origin) => new()
     {
         [ObjectIdField] = record.ObjectId,
         [EntityFeature.Fields.Uid] = record.Uid.ToString("B").ToUpperInvariant(),
         [EntityFeature.Fields.ContentHash] = record.ContentHash,
+        [EntityFeature.Fields.Origin] = origin,
     };
 
     private string ApplyEdits(string body)

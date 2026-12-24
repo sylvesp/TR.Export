@@ -34,6 +34,7 @@ internal sealed class FeatureSyncService(
     public async Task<SyncSummary> SynchronizeAsync(SyncRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        OriginGuard.EnsureRequestIsOneOrigin(request);
 
         var featuresByLayer = request.Features.ToLookup(FeatureLayerKinds.Of);
         EnsureLayersConfigured(featuresByLayer);
@@ -45,18 +46,25 @@ internal sealed class FeatureSyncService(
             remoteByLayer[layer.Kind] = await ReadRemoteRecordsAsync(layer, request.Origin, cancellationToken).ConfigureAwait(false);
         }
 
+        // Every layer is planned and checked before the first write, so a failed check sends nothing at all.
+        var plans = layers.Select(layer => PlanLayer(layer, [.. featuresByLayer[layer.Kind]], remoteByLayer[layer.Kind], request)).ToList();
+
         var summary = SyncSummary.Empty;
-        foreach (var layer in layers)
+        foreach (var (layer, plan) in layers.Zip(plans))
         {
-            var plan = SyncPlanner.Plan(
-                [.. featuresByLayer[layer.Kind]],
-                remoteByLayer[layer.Kind],
-                DeletePolicyFor(layer, request),
-                layer.Info.ObjectIdField);
             summary = summary.Plus(await ApplyAsync(layer, request.Origin, plan, cancellationToken).ConfigureAwait(false));
         }
 
         return summary;
+    }
+
+    /// <summary>The layer's edits; throws if any update or delete targets a record not read for this origin.</summary>
+    private static SyncPlan PlanLayer(
+        TargetLayer layer, IReadOnlyList<EntityFeature> features, IReadOnlyList<RemoteRecord> ownRecords, SyncRequest request)
+    {
+        var plan = SyncPlanner.Plan(features, ownRecords, DeletePolicyFor(layer, request), layer.Info.ObjectIdField);
+        OriginGuard.EnsureOnlyOwnRecords(plan.Edits, ownRecords, layer.Info.ObjectIdField);
+        return plan;
     }
 
     /// <summary>Fails before any request when a feature belongs to a layer that is not configured (e.g. polygons).</summary>
@@ -96,12 +104,13 @@ internal sealed class FeatureSyncService(
         var objectIdField = layer.Info.ObjectIdField;
         var query = new AttributeQuery(
             Where: WhereClause.FieldEquals(EntityFeature.Fields.Origin, origin),
-            OutFields: [objectIdField, EntityFeature.Fields.Uid, EntityFeature.Fields.ContentHash],
+            OutFields: [objectIdField, EntityFeature.Fields.Uid, EntityFeature.Fields.ContentHash, EntityFeature.Fields.Origin],
             OrderByField: objectIdField,
             PageSize: layer.Info.MaxRecordCount);
 
+        // The origin is read back and checked exactly: only those records can ever be updated or deleted.
         var rows = await client.QueryAttributesAsync(layer.Id, query, cancellationToken).ConfigureAwait(false);
-        return [.. rows.Select(row => RemoteRecordReader.Read(row, objectIdField)).OfType<RemoteRecord>()];
+        return [.. rows.Select(row => RemoteRecordReader.Read(row, objectIdField, origin)).OfType<RemoteRecord>()];
     }
 
     /// <summary>

@@ -136,7 +136,7 @@ internal sealed class TRExportService(
     /// or an entity type without a geometry converter.
     /// </summary>
     private static bool IsUserFacing(Exception exception) =>
-        exception is FeatureServiceException or ExportPreconditionException or NotSupportedException;
+        exception is FeatureServiceException or OriginSafetyException or ExportPreconditionException or NotSupportedException;
 
     /// <summary>
     /// Builds the features with geometry projected to the layer's spatial reference.

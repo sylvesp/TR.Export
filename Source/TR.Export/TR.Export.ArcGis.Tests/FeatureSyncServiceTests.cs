@@ -90,6 +90,55 @@ public class FeatureSyncServiceTests
     }
 
     [Fact]
+    public async Task SynchronizeAsync_NeverDeletesRecordsOfAnotherOrigin_EvenWhenTheServerReturnsThem()
+    {
+        var layer = new FakeFeatureLayer([new(1, Guid.NewGuid(), "hash")], linesOnly: true)
+        {
+            ForeignLineRecords = [(new(2, Guid.NewGuid(), "hash"), "TEST.dwg"), (new(3, Guid.NewGuid(), "hash"), "other.dwg")],
+        };
+
+        var summary = await layer.SyncService.SynchronizeAsync(new SyncRequest(FakeFeatureLayer.Origin, [], DeleteMissing: true), Ct);
+
+        Assert.Equal(1, summary.Deleted);
+        Assert.Equal("1", FeatureServiceStub.FormValue(layer.Handler.ApplyEditsRequests.Single().Body, "deletes"));
+    }
+
+    [Fact]
+    public async Task SynchronizeAsync_NeverUpdatesRecordsOfAnotherOrigin()
+    {
+        var uid = Guid.NewGuid();
+        var layer = new FakeFeatureLayer([], linesOnly: true) { ForeignLineRecords = [(new(2, uid, "old"), "other.dwg")] };
+
+        var summary = await layer.SyncService.SynchronizeAsync(
+            new SyncRequest(FakeFeatureLayer.Origin, [TestFeatures.Create(uid, "new")], DeleteMissing: true), Ct);
+
+        Assert.Equal((1, 0, 0), (summary.Added, summary.Updated, summary.Deleted)); // added as ours; record 2 untouched
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task SynchronizeAsync_Throws_BeforeAnyRequest_WhenOriginIsEmpty(string origin)
+    {
+        var layer = new FakeFeatureLayer([new(1, Guid.NewGuid(), "hash")]);
+
+        await Assert.ThrowsAsync<OriginSafetyException>(
+            () => layer.SyncService.SynchronizeAsync(new SyncRequest(origin, [], DeleteMissing: true), Ct));
+        Assert.Empty(layer.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task SynchronizeAsync_Throws_BeforeAnyRequest_WhenAFeatureHasAnotherOrigin()
+    {
+        var layer = new FakeFeatureLayer([]);
+        EntityFeature[] local = [TestFeatures.Create(Guid.NewGuid()) with { Origin = "other.dwg" }];
+
+        await Assert.ThrowsAsync<OriginSafetyException>(
+            () => layer.SyncService.SynchronizeAsync(new SyncRequest(FakeFeatureLayer.Origin, local, DeleteMissing: true), Ct));
+        Assert.Empty(layer.Handler.Requests);
+    }
+
+    [Fact]
     public async Task SynchronizeAsync_UsesOnlyTheLinesLayer_WhenOthersAreNotConfigured()
     {
         var layer = new FakeFeatureLayer([new(1, Guid.NewGuid(), "hash")], linesOnly: true);
