@@ -131,9 +131,13 @@ internal sealed class TRExportService(
         return features;
     }
 
-    /// <summary>Appends the number of entities the filter rejected to the result's message.</summary>
+    /// <summary>Appends the number of entities the filter rejected to the result's message and counts.</summary>
     private static ExportResult WithSkippedCount(ExportResult result, int skippedCount) =>
         skippedCount == 0
             ? result
-            : result with { Message = $"{result.Message} {skippedCount} entities skipped (type not exportable)." };
+            : result with
+            {
+                Message = $"{result.Message} {skippedCount} entities skipped (type not exportable).",
+                Counts = result.Counts is { } counts ? counts with { Skipped = skippedCount } : null,
+            };
 }

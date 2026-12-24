@@ -11,6 +11,17 @@ as polylines to the lines layer; points and polygons are out of scope for now (t
 | `TR.Export.Db` | net10.0-windows | Headless database layer: entity filter, geometry conversion, projection, feature model building. Database APIs only (`acdbmgd`, `AeccDbMgd`, `AecBaseMgd`), no `accoremgd`. |
 | `TR.Export.ArcGis` | net10.0 | ArcGIS REST client and synchronization. **No AutoCAD references**, so it is unit-testable. |
 | `TR.Export.ArcGis.Tests` | net10.0 | xUnit v3 tests for `TR.Export.ArcGis`. |
+| `TR.Export.API` | net10.0 | The add-in's API for other clients (e.g. Symetri AI tools): interfaces and result types only, no AutoCAD references. Built on `Symetri.Contracts.Desktop.ProductApi` (Symetri feed). |
+
+**API:** `TR.Export.API` follows the Symetri AutoCAD SDK example. The add-in implements `ITRExportApi`
+(`Api/TRExportApi.cs`) and hands it out through its single, stateless `ISymetriApiFactory` (`Api/TRExportApiFactory.cs`),
+which the AI tooling finds by reflection in the loaded add-in assembly. `ExportSelection` exports the current
+selection (pickfirst) through the same `ExportRunner` as `TREXPORT` and returns the counts as a `SyncReport`. With
+nothing selected it answers Failed. It never deletes. `SelectEntities(numEntities)` replaces the selection with up to
+`numEntities` random lightweight polylines from model space (Empty when there are none). Call them on
+AutoCAD's main thread.
+
+**AI tools:** the Symetri AI tool wrapper for this API (`TRExport.AITools`) is kept on the `Wrpr` branch, not here.
 
 Dependencies: Addin → Db → ArcGis. Interfaces live in each project's `Contracts` folder; implementations are internal
 and registered by `AddTRExportDb()` / `AddTRExportArcGis()`.

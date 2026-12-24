@@ -2,8 +2,6 @@ using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Runtime;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using TR.Export.Addin.Cancellation;
 using TR.Export.Addin.Contracts;
 using TR.Export.Addin.Selection;
 using TR.Export.Db.Contracts;
@@ -81,44 +79,5 @@ public sealed class Commands
         doc.Editor.WriteMessage("\n" + summaryService.GetSummary(doc));
     }
 
-    private static ExportResult RunExport(Document doc, ExportRequest request)
-    {
-        ITRExportService exportService;
-        try
-        {
-            exportService = App.Services.GetRequiredService<ITRExportService>();
-        }
-        catch (OptionsValidationException exception)
-        {
-            // Creating the service validates the feature service settings (ServiceUrl, the three layer names).
-            return ExportResult.Fail($"Check {AddinSettings.FileName}: {exception.Message}");
-        }
-
-        using var escape = new EscapeCancellation();
-
-        return request is ExportRequest.Selected selected
-            ? ExportSelected(exportService, doc.Database, selected.Ids, escape.Token)
-            : exportService.ExecuteAll(doc.Database, escape.Token);
-    }
-
-    /// <summary>
-    /// Opens the entities in one transaction and passes them to the export service.
-    /// The transaction is committed only when the export succeeds; otherwise it is rolled back.
-    /// </summary>
-    private static ExportResult ExportSelected(
-        ITRExportService exportService, Database database, ObjectId[] ids, CancellationToken cancellationToken)
-    {
-        using var transaction = database.TransactionManager.StartTransaction();
-        var entities = ids
-            .Select(id => (Entity)transaction.GetObject(id, OpenMode.ForRead))
-            .ToList();
-
-        var result = exportService.Execute(entities, cancellationToken);
-        if (result.Status == ExportStatus.Ok)
-        {
-            transaction.Commit();
-        }
-
-        return result;
-    }
+    private static ExportResult RunExport(Document doc, ExportRequest request) => ExportRunner.Run(doc, request);
 }

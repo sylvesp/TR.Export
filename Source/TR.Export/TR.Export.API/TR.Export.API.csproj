@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The TR.Export add-in's API (SDK), following the Symetri AutoCAD SDK example: interfaces and result types only.
+    No AutoCAD / Civil 3D references, so a consumer (e.g. the Symetri AI tool wrapper) compiles against it without
+    AutoCAD. The implementation lives in TR.Export.Addin and is handed out by that add-in's ISymetriApiFactory.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>TR.Export.API</RootNamespace>
+    <AssemblyName>TR.Export.API</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The XML docs are what the AI tooling shows the model; ship them with the assembly. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ISymetriApiFactory, SymetriApiResult and the [AiTool] attributes (Symetri feed, SymetriEurope). -->
+    <PackageReference Include="Symetri.Contracts.Desktop.ProductApi" Version="0.4.0" />
+  </ItemGroup>
+
+</Project>
