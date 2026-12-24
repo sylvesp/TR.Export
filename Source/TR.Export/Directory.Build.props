@@ -7,4 +7,13 @@
     <C3DDir>$(AcadDir)C3D\</C3DDir>
   </PropertyGroup>
 
+  <!-- TRExportApi: does the add-in implement TR.Export.API?
+       master: no file below, so false: the add-in builds and runs without the API (TR.Export.API is not built either,
+       see TR.Export.slnx). The branch with the API and the AI wrapper adds TRExport.Api.props setting it to true.
+       A separate file, so the branches never conflict on this line. Override with /p:TRExportApi=true. -->
+  <Import Project="TRExport.Api.props" Condition="Exists('$(MSBuildThisFileDirectory)TRExport.Api.props')" />
+  <PropertyGroup>
+    <TRExportApi Condition="'$(TRExportApi)' == ''">false</TRExportApi>
+  </PropertyGroup>
+
 </Project>

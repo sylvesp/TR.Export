@@ -28,6 +28,11 @@ which the AI tooling finds by reflection in the loaded add-in assembly. All oper
 `ExportAll` is a separate operation rather than a flag on `ExportSelection`, so the AI tooling can mark it
 destructive and the selection export stays non-destructive. Call the operations on AutoCAD's main thread.
 
+**API on or off:** the `TRExportApi` build property (in `Directory.Build.props`) decides whether the add-in
+references `TR.Export.API` and compiles its `Api` folder. On master it is off: `TR.Export.API` is not built
+(`<Build Project="false" />` in the solution), and the add-in builds and runs without it, with no Symetri package.
+The `Wrpr` branch turns it on with a `TRExport.Api.props` file next to `Directory.Build.props`.
+
 **AI tools:** the Symetri AI tool wrapper for this API (`TRExport.AITools`) is kept on the `Wrpr` branch, not here.
 
 Dependencies: Addin → Db → ArcGis. Interfaces live in each project's `Contracts` folder; implementations are internal

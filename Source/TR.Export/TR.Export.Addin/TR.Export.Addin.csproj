@@ -71,8 +71,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\TR.Export.API\TR.Export.API.csproj" />
     <ProjectReference Include="..\TR.Export.Db\TR.Export.Db.csproj" />
+  </ItemGroup>
+
+  <!-- The API (see TRExportApi in Directory.Build.props): referenced and implemented (Api folder) only when enabled.
+       Without it nothing else in the add-in changes: the commands do not use the API. -->
+  <ItemGroup Condition="'$(TRExportApi)' == 'true'">
+    <ProjectReference Include="..\TR.Export.API\TR.Export.API.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TRExportApi)' != 'true'">
+    <Compile Remove="Api\**" />
+    <None Include="Api\**" />
   </ItemGroup>
 
   <!-- Settings are read from the add-in's output folder (see AddinSettings). -->
