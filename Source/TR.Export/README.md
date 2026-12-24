@@ -15,11 +15,18 @@ as polylines to the lines layer; points and polygons are out of scope for now (t
 
 **API:** `TR.Export.API` follows the Symetri AutoCAD SDK example. The add-in implements `ITRExportApi`
 (`Api/TRExportApi.cs`) and hands it out through its single, stateless `ISymetriApiFactory` (`Api/TRExportApiFactory.cs`),
-which the AI tooling finds by reflection in the loaded add-in assembly. `ExportSelection` exports the current
-selection (pickfirst) through the same `ExportRunner` as `TREXPORT` and returns the counts as a `SyncReport`. With
-nothing selected it answers Failed. It never deletes. `SelectEntities(numEntities)` replaces the selection with up to
-`numEntities` random lightweight polylines from model space (Empty when there are none). Call them on
-AutoCAD's main thread.
+which the AI tooling finds by reflection in the loaded add-in assembly. All operations run through the same
+`ExportRunner` as the commands (Esc cancels) and return a `SyncReport`: counts plus `FailedHandles`.
+
+| Operation | Like | What it does |
+|---|---|---|
+| `ExportSelection()` | `TREXPORT` with a selection | Exports the current selection (pickfirst); Failed when nothing is selected. Never deletes. |
+| `ExportAll()` | `TREXPORT` All | Exports all of model space and deletes records of entities no longer in the drawing. Destructive. |
+| `DeleteAllExport()` | `TREXPORTDELETE` | Deletes every record of the drawing from the feature service. Destructive. |
+| `SelectEntities(numEntities)` | — | Replaces the selection with up to `numEntities` random lightweight polylines from model space (Empty when there are none). |
+
+`ExportAll` is a separate operation rather than a flag on `ExportSelection`, so the AI tooling can mark it
+destructive and the selection export stays non-destructive. Call the operations on AutoCAD's main thread.
 
 **AI tools:** the Symetri AI tool wrapper for this API (`TRExport.AITools`) is kept on the `Wrpr` branch, not here.
 
@@ -51,7 +58,7 @@ and registered by `AddTRExportDb()` / `AddTRExportArcGis()`.
 | `FeatureService:PointsLayerName` | Layer for point features. Optional; empty = layer not used. Empty for now (out of scope). |
 | `FeatureService:PolygonsLayerName` | Layer for polygon features. Optional; empty = layer not used. Empty for now (out of scope). |
 | `FeatureService:DefaultMaxRecordCount` | Page and batch size when the layer reports no `maxRecordCount`. |
-| `FeatureService:RollbackOnFailure` | Passed to `applyEdits`. |
+| `FeatureService:RollbackOnFailure` | Passed to `applyEdits`. **`false`**, so one rejected entity does not reject its whole batch (see failed entities below). |
 
 The settings are validated on first use; invalid settings give a message naming the file. **No secrets in this
 file.** Authentication is prepared (`IAccessTokenProvider`, sent as `X-Esri-Authorization: Bearer …`) but off:
@@ -62,6 +69,7 @@ requests are anonymous until a token provider is registered.
 | Command | What it does |
 |---|---|
 | `TREXPORT` | Uses the current selection (pickfirst). Without one, it asks `Export [Select/All] <Select>:`. Select uses a selection filter for the exportable types. All takes every exportable entity in **model space**. |
+| `TREXPORTDELETE` | Deletes every record of this drawing (`origin` = drawing file name) from all configured layers, after `Delete all records of … [Yes/No] <No>:`. The drawing is not changed. Script use: `(command "TREXPORTDELETE" "Yes")`. |
 | `TRTEST` | Synchronizes the entity with handle `90a61` (development aid). |
 | `TREXPORTINFO` | Shows a short drawing summary. |
 
@@ -93,6 +101,18 @@ The export is a synchronization; the layers end up matching the drawing.
 
 The result message gives the added / updated / unchanged / deleted counts, plus the number of selected entities
 that were skipped because their type is not exportable.
+
+**Failed entities don't stop the export.** An entity fails when its feature can't be built (geometry, projection or
+an AutoCAD error) or when the service rejects its add or update. The run goes on with the others and still ends Ok;
+the result lists the failed handles (`ExportResult.Failures`, `SyncReport.FailedHandles`) and the message names the
+first reason. Rejected edits are matched to their entity by order (the service answers in the order the edits
+were sent) and by the `handle` attribute. Notes:
+
+- A failed entity's existing record is **kept**, also by All: the entity is still in the drawing, so its uid is
+  passed as "keep" and never deleted as missing.
+- A rejected delete has no entity; it is counted in the message only.
+- Cancellation and drawing-wide problems (no coordinate system, unsaved drawing, service unreachable) still stop the
+  whole run.
 
 ## Feature model (`EntityFeature`)
 

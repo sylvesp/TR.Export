@@ -38,6 +38,30 @@ public sealed class Commands
     }
 
     /// <summary>
+    /// Deletes every record of this drawing from the feature service, after "Delete … [Yes/No] &lt;No&gt;:".
+    /// Script / LISP use: (command "TREXPORTDELETE" "Yes").
+    /// </summary>
+    [CommandMethod("TREXPORTDELETE")]
+    public void DeleteExport()
+    {
+        var doc = Application.DocumentManager.MdiActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        if (!DeleteConfirmation.Confirm(doc))
+        {
+            doc.Editor.WriteMessage("\nTREXPORTDELETE: nothing deleted.");
+            return;
+        }
+
+        doc.Editor.WriteMessage("\nDeleting. Press Esc to cancel.");
+        var result = RunExport(doc, new ExportRequest.DeleteAll());
+        doc.Editor.WriteMessage($"\nTREXPORTDELETE {result.Status}: {result.Message}");
+    }
+
+    /// <summary>
     /// Development command: exports the one object with handle <see cref="TestHandle"/> through the export service.
     /// </summary>
     [CommandMethod("TRTEST")]

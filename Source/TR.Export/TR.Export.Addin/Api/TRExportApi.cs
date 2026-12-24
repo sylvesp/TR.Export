@@ -11,20 +11,21 @@ namespace TR.Export.Addin.Api;
 
 /// <summary>
 /// The add-in's implementation of <see cref="ITRExportApi"/>. Expected failures (no drawing, nothing selected, export
-/// failed) are answers, not exceptions, as the API promises.
+/// failed) are answers, not exceptions, as the API promises. Every operation goes through <see cref="ExportRunner"/>,
+/// like the commands, so Esc cancels.
 /// </summary>
 internal sealed class TRExportApi : ITRExportApi
 {
     /// <summary>
-    /// Exports the active drawing's current selection (pickfirst), like TREXPORT with objects selected: the same
-    /// export runner, so Esc cancels and nothing is deleted from the feature service.
+    /// Exports the active drawing's current selection (pickfirst), like TREXPORT with objects selected: nothing is
+    /// deleted from the feature service.
     /// </summary>
     public SymetriApiResult<SyncReport> ExportSelection()
     {
         var doc = Application.DocumentManager.MdiActiveDocument;
         if (doc is null)
         {
-            return SymetriApiResult.Failed<SyncReport>("No drawing is open.");
+            return NoDrawing();
         }
 
         var selection = doc.Editor.SelectImplied();
@@ -34,12 +35,14 @@ internal sealed class TRExportApi : ITRExportApi
                 "Nothing is selected. Select the entities to export in the drawing first.");
         }
 
-        // A command locks the document itself; an API call may come from outside one. Locks nest, so this is safe
-        // either way. Needed because the export opens a transaction and explodes block references temporarily.
-        using var documentLock = doc.LockDocument();
-        var result = ExportRunner.Run(doc, new ExportRequest.Selected(selection.Value.GetObjectIds()));
-        return ToApiResult(result, doc);
+        return Run(doc, new ExportRequest.Selected(selection.Value.GetObjectIds()));
     }
+
+    /// <summary>Exports all of model space, like TREXPORT All: records of entities no longer in the drawing are deleted.</summary>
+    public SymetriApiResult<SyncReport> ExportAll() => RunOnActiveDocument(new ExportRequest.All());
+
+    /// <summary>Deletes every record of the active drawing from the feature service, like TREXPORTDELETE.</summary>
+    public SymetriApiResult<SyncReport> DeleteAllExport() => RunOnActiveDocument(new ExportRequest.DeleteAll());
 
     /// <summary>
     /// Replaces the active drawing's selection (pickfirst) with up to <paramref name="numEntities"/> random
@@ -73,20 +76,40 @@ internal sealed class TRExportApi : ITRExportApi
             ? $"Selected {selected} polylines: all that model space has ({requested} requested)."
             : $"Selected {selected} random polylines.";
 
+    private static SymetriApiResult<SyncReport> NoDrawing() => SymetriApiResult.Failed<SyncReport>("No drawing is open.");
+
+    private static SymetriApiResult<SyncReport> RunOnActiveDocument(ExportRequest request)
+    {
+        var doc = Application.DocumentManager.MdiActiveDocument;
+        return doc is null ? NoDrawing() : Run(doc, request);
+    }
+
+    /// <summary>
+    /// A command locks the document itself; an API call may come from outside one. Locks nest, so this is safe either
+    /// way. Needed because the export opens a transaction and explodes block references temporarily.
+    /// </summary>
+    private static SymetriApiResult<SyncReport> Run(Document doc, ExportRequest request)
+    {
+        using var documentLock = doc.LockDocument();
+        return ToApiResult(ExportRunner.Run(doc, request), doc);
+    }
+
     private static SymetriApiResult<SyncReport> ToApiResult(ExportResult result, Document doc) => result.Status switch
     {
-        ExportStatus.Ok => SymetriApiResult.Success(ToReport(result.Counts, doc), result.Message),
+        ExportStatus.Ok => SymetriApiResult.Success(ToReport(result, doc), result.Message),
         ExportStatus.Cancel => SymetriApiResult.Cancelled<SyncReport>(result.Message),
         _ => SymetriApiResult.Failed<SyncReport>(result.Message),
     };
 
     /// <summary>All counts 0 when nothing was synchronized (e.g. "Nothing to synchronize.").</summary>
-    private static SyncReport ToReport(ExportCounts? counts, Document doc)
+    private static SyncReport ToReport(ExportResult result, Document doc)
     {
         var drawingName = System.IO.Path.GetFileName(doc.Database.Filename);
-        return counts is null
-            ? new SyncReport(drawingName, 0, 0, 0, 0, 0, 0)
-            : new SyncReport(
-                drawingName, counts.Added, counts.Updated, counts.Unchanged, counts.Deleted, counts.Skipped, counts.Rejected);
+        var counts = result.Counts ?? new ExportCounts(0, 0, 0, 0, 0);
+        return new SyncReport(
+            drawingName, counts.Added, counts.Updated, counts.Unchanged, counts.Deleted, counts.Skipped, counts.Rejected)
+        {
+            FailedHandles = [.. result.Failures.Select(failure => failure.Handle)],
+        };
     }
 }

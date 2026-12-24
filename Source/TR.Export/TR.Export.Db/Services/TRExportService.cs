@@ -64,6 +64,19 @@ internal sealed class TRExportService(
         return WithSkippedCount(result, modelSpaceIds.Count - allowed.Count);
     }
 
+    public ExportResult DeleteAll(Database database, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        if (!DrawingFile.IsSaved(database))
+        {
+            return DrawingNotSaved;
+        }
+
+        // No features and DeleteMissing: every record of this drawing (origin) is deleted, in every configured layer.
+        var request = new SyncRequest(DrawingFile.Name(database), [], DeleteMissing: true);
+        return Guarded(() => SyncResultMapper.ToExportResult(Send(request, cancellationToken), []));
+    }
+
     private static List<ObjectId> ReadModelSpaceIds(Database database, Transaction transaction)
     {
         var modelSpaceId = SymbolUtilityServices.GetBlockModelSpaceId(database);
@@ -72,20 +85,36 @@ internal sealed class TRExportService(
     }
 
     /// <summary>
-    /// Builds the features and synchronizes them. Blocking on the task is safe on AutoCAD's main thread:
-    /// the ArcGIS layer never resumes on the calling thread (ConfigureAwait(false)).
+    /// Builds the features and synchronizes them. An entity whose feature cannot be built is reported as failed, its
+    /// record kept, and the others are still synchronized.
     /// </summary>
     /// <param name="entities">Allowed entities only.</param>
     /// <param name="deleteMissing">True for All: records of entities no longer in the drawing are deleted.</param>
     private ExportResult Synchronize(
+        Database database, IReadOnlyList<Entity> entities, bool deleteMissing, CancellationToken cancellationToken) =>
+        Guarded(() => BuildAndSend(database, entities, deleteMissing, cancellationToken));
+
+    private ExportResult BuildAndSend(
         Database database, IReadOnlyList<Entity> entities, bool deleteMissing, CancellationToken cancellationToken)
+    {
+        var build = CreateFeatures(database, entities, cancellationToken);
+        var request = new SyncRequest(DrawingFile.Name(database), build.Features, deleteMissing) { KeepUids = build.FailedUids };
+        return SyncResultMapper.ToExportResult(Send(request, cancellationToken), build.Failures);
+    }
+
+    /// <summary>
+    /// Blocking on the task is safe on AutoCAD's main thread: the ArcGIS layer never resumes on the calling thread
+    /// (ConfigureAwait(false)).
+    /// </summary>
+    private SyncSummary Send(SyncRequest request, CancellationToken cancellationToken) =>
+        syncService.SynchronizeAsync(request, cancellationToken).GetAwaiter().GetResult();
+
+    /// <summary>Runs a synchronization and turns cancellation and expected errors into a result.</summary>
+    private static ExportResult Guarded(Func<ExportResult> synchronize)
     {
         try
         {
-            var features = CreateFeatures(database, entities, cancellationToken);
-            var request = new SyncRequest(DrawingFile.Name(database), features, deleteMissing);
-            var summary = syncService.SynchronizeAsync(request, cancellationToken).GetAwaiter().GetResult();
-            return SyncResultMapper.ToExportResult(summary);
+            return synchronize();
         }
         catch (OperationCanceledException)
         {
@@ -113,7 +142,7 @@ internal sealed class TRExportService(
     /// Builds the features with geometry projected to the layer's spatial reference.
     /// The drawing's coordinate system is checked first, so a drawing without one fails before any request is sent.
     /// </summary>
-    private List<EntityFeature> CreateFeatures(Database database, IReadOnlyList<Entity> entities, CancellationToken cancellationToken)
+    private FeatureBuild CreateFeatures(Database database, IReadOnlyList<Entity> entities, CancellationToken cancellationToken)
     {
         var drawingCoordinateSystem = DrawingCoordinateSystem.Code(database);
         var layerSpatialReference = syncService.GetSpatialReferenceAsync(cancellationToken).GetAwaiter().GetResult();
@@ -121,14 +150,30 @@ internal sealed class TRExportService(
         using var projection = CoordinateProjection.Create(drawingCoordinateSystem, layerSpatialReference);
         var context = new GeometryContext(CurveTolerance.InDrawingUnits(database), projection);
 
-        var features = new List<EntityFeature>(entities.Count);
+        var build = new FeatureBuild();
         foreach (var entity in entities)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            features.Add(featureFactory.Create(entity, context));
+            AddFeature(build, entity, context);
         }
 
-        return features;
+        return build;
+    }
+
+    /// <summary>
+    /// Adds the entity's feature, or records the entity as failed. Any error of one entity (geometry, projection,
+    /// AutoCAD) is caught; cancellation and drawing-wide preconditions still stop the run.
+    /// </summary>
+    private void AddFeature(FeatureBuild build, Entity entity, GeometryContext context)
+    {
+        try
+        {
+            build.Features.Add(featureFactory.Create(entity, context));
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or ExportPreconditionException))
+        {
+            build.AddFailure(entity, exception.Message);
+        }
     }
 
     /// <summary>Appends the number of entities the filter rejected to the result's message and counts.</summary>

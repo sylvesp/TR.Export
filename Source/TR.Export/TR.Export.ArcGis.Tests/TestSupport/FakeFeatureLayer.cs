@@ -44,6 +44,9 @@ internal sealed class FakeFeatureLayer
     /// <summary>Records of the polygons layer (id 2).</summary>
     public IReadOnlyList<RemoteRecord> PolygonRecords { get; init; } = [];
 
+    /// <summary>Positions (0-based) in an applyEdits request's adds that the fake rejects; it accepts all others.</summary>
+    public IReadOnlySet<int> RejectedAdds { get; init; } = new HashSet<int>();
+
     /// <summary>Spatial reference wkid per layer id (points, lines, polygons); null reports none.</summary>
     public IReadOnlyList<int?> Wkids { get; init; } = [null, null, null];
 
@@ -117,19 +120,26 @@ internal sealed class FakeFeatureLayer
         [EntityFeature.Fields.ContentHash] = record.ContentHash,
     };
 
-    private static string ApplyEdits(string body)
+    private string ApplyEdits(string body)
     {
         var deletes = FeatureServiceStub.FormValue(body, "deletes");
         return JsonSerializer.Serialize(new
         {
-            addResults = Successes(CountJsonArray(FeatureServiceStub.FormValue(body, "adds"))),
+            addResults = Results(CountJsonArray(FeatureServiceStub.FormValue(body, "adds")), RejectedAdds),
             updateResults = Successes(CountJsonArray(FeatureServiceStub.FormValue(body, "updates"))),
             deleteResults = Successes(deletes is null ? 0 : deletes.Split(',').Length),
         });
     }
 
-    private static IEnumerable<object> Successes(int count) =>
-        Enumerable.Range(1, count).Select(index => new { objectId = index, success = true });
+    private static IEnumerable<object> Successes(int count) => Results(count, new HashSet<int>());
+
+    private static IEnumerable<object> Results(int count, IReadOnlySet<int> rejected) =>
+        Enumerable.Range(0, count).Select(index => rejected.Contains(index) ? Rejection(index) : Success(index));
+
+    private static object Success(int index) => new { objectId = index + 1, success = true };
+
+    private static object Rejection(int index) =>
+        new { objectId = index + 1, success = false, error = new { code = 1000, description = "Rejected by the fake." } };
 
     private static int CountJsonArray(string? json) =>
         json is null ? 0 : JsonDocument.Parse(json).RootElement.GetArrayLength();

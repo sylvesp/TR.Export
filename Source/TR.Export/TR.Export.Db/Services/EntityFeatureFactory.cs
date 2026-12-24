@@ -19,7 +19,7 @@ internal sealed class EntityFeatureFactory(IContentHashService contentHashServic
         var drawingName = DrawingFile.Name(entity.Database);
         var feature = new EntityFeature
         {
-            Uid = DeterministicGuid.Create($"{drawingName}:{entity.Handle}"),
+            Uid = EntityUid.Create(drawingName, entity.Handle),
             Handle = entity.Handle.Value,
             Origin = drawingName,
             Model = ModelName,

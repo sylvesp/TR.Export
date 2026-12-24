@@ -64,6 +64,32 @@ public class FeatureSyncServiceTests
     }
 
     [Fact]
+    public async Task SynchronizeAsync_ReportsTheHandlesOfRejectedAdds_AndKeepsGoing()
+    {
+        var layer = new FakeFeatureLayer([], linesOnly: true) { RejectedAdds = new HashSet<int> { 1 } };
+        EntityFeature[] local = [.. new long[] { 10, 11, 12 }.Select(handle => TestFeatures.Create(Guid.NewGuid()) with { Handle = handle })];
+
+        var summary = await layer.SyncService.SynchronizeAsync(new SyncRequest("test.dwg", local, DeleteMissing: false), Ct);
+
+        Assert.Equal(3, summary.Added);
+        Assert.Equal([11L], summary.Rejected.Select(edit => edit.Handle));
+        Assert.Equal(1000, summary.Rejected[0].Error?.Code);
+    }
+
+    [Fact]
+    public async Task SynchronizeAsync_NeverDeletesKeptUids_EvenWithDeleteMissing()
+    {
+        var (kept, gone) = (Guid.NewGuid(), Guid.NewGuid());
+        var layer = new FakeFeatureLayer([new(1, kept, "hash"), new(2, gone, "hash")], linesOnly: true);
+        var request = new SyncRequest("test.dwg", [], DeleteMissing: true) { KeepUids = new HashSet<Guid> { kept } };
+
+        var summary = await layer.SyncService.SynchronizeAsync(request, Ct);
+
+        Assert.Equal(1, summary.Deleted);
+        Assert.Equal("2", FeatureServiceStub.FormValue(layer.Handler.ApplyEditsRequests.Single().Body, "deletes"));
+    }
+
+    [Fact]
     public async Task SynchronizeAsync_UsesOnlyTheLinesLayer_WhenOthersAreNotConfigured()
     {
         var layer = new FakeFeatureLayer([new(1, Guid.NewGuid(), "hash")], linesOnly: true);

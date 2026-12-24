@@ -8,4 +8,11 @@ namespace TR.Export.ArcGis.Models;
 /// the features are deleted, as are duplicate records. False for a selection: only records of features that moved to
 /// another layer are deleted.
 /// </param>
-public sealed record SyncRequest(string Origin, IReadOnlyList<EntityFeature> Features, bool DeleteMissing);
+public sealed record SyncRequest(string Origin, IReadOnlyList<EntityFeature> Features, bool DeleteMissing)
+{
+    /// <summary>
+    /// Uids whose records are never deleted, even with <see cref="DeleteMissing"/>: entities still in the drawing
+    /// whose feature could not be built this run, so they are not among <see cref="Features"/>.
+    /// </summary>
+    public IReadOnlySet<Guid> KeepUids { get; init; } = new HashSet<Guid>();
+}

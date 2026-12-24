@@ -104,10 +104,16 @@ internal sealed class FeatureSyncService(
         return [.. rows.Select(row => RemoteRecordReader.Read(row, objectIdField)).OfType<RemoteRecord>()];
     }
 
-    /// <summary>Features that now belong to another layer lose their record in this one, also in a selection run.</summary>
+    /// <summary>
+    /// Features that now belong to another layer lose their record in this one, also in a selection run.
+    /// The request's kept uids are never deleted.
+    /// </summary>
     private static DeletePolicy DeletePolicyFor(TargetLayer layer, SyncRequest request) => new(
         request.DeleteMissing,
-        request.Features.Where(feature => FeatureLayerKinds.Of(feature) != layer.Kind).Select(feature => feature.Uid).ToHashSet());
+        request.Features.Where(feature => FeatureLayerKinds.Of(feature) != layer.Kind).Select(feature => feature.Uid).ToHashSet())
+    {
+        Keep = request.KeepUids,
+    };
 
     private async Task<SyncSummary> ApplyAsync(TargetLayer layer, string origin, SyncPlan plan, CancellationToken cancellationToken)
     {
@@ -117,16 +123,12 @@ internal sealed class FeatureSyncService(
             origin, layer.Name, layer.Id, edits.Adds.Count, edits.Updates.Count, edits.Deletes.Count, plan.Unchanged);
 
         var result = await client.ApplyEditsAsync(layer.Id, edits, cancellationToken).ConfigureAwait(false);
-        return new SyncSummary(edits.Adds.Count, edits.Updates.Count, plan.Unchanged, edits.Deletes.Count, Rejected(result));
+        return new SyncSummary(
+            edits.Adds.Count, edits.Updates.Count, plan.Unchanged, edits.Deletes.Count, RejectedEdits.Of(edits, result));
     }
 
     private static string DescribeReferences(IEnumerable<TargetLayer> layers) =>
         string.Join(", ", layers.Select(layer => $"'{layer.Name}': EPSG {layer.Info.SpatialReference!.Wkid}"));
-
-    private static List<EditResult> Rejected(ApplyEditsResult result) =>
-    [
-        .. result.AddResults.Concat(result.UpdateResults).Concat(result.DeleteResults).Where(edit => !edit.Success),
-    ];
 
     private sealed record TargetLayer(FeatureLayerKind Kind, string Name, int Id, LayerInfo Info);
 }

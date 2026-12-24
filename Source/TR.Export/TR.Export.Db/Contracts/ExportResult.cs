@@ -10,6 +10,12 @@ public sealed record ExportResult(ExportStatus Status, string Message)
     /// <summary>What the synchronization did; null when it did not run (e.g. drawing not saved, cancelled, error).</summary>
     public ExportCounts? Counts { get; init; }
 
+    /// <summary>
+    /// Entities that failed while the export went on with the others; the status is still Ok then. Empty when none
+    /// failed or the synchronization did not run.
+    /// </summary>
+    public IReadOnlyList<FailedEntity> Failures { get; init; } = [];
+
     public static ExportResult Ok(string message = "") => new(ExportStatus.Ok, message);
 
     public static ExportResult Cancel(string message = "") => new(ExportStatus.Cancel, message);

@@ -29,14 +29,18 @@ internal static class ExportRunner
 
         using var escape = new EscapeCancellation();
 
-        return request is ExportRequest.Selected selected
-            ? ExportSelected(exportService, doc.Database, selected.Ids, escape.Token)
-            : exportService.ExecuteAll(doc.Database, escape.Token);
+        return request switch
+        {
+            ExportRequest.Selected selected => ExportSelected(exportService, doc.Database, selected.Ids, escape.Token),
+            ExportRequest.All => exportService.ExecuteAll(doc.Database, escape.Token),
+            ExportRequest.DeleteAll => exportService.DeleteAll(doc.Database, escape.Token),
+            _ => ExportResult.Ok("Nothing to synchronize."),
+        };
     }
 
     /// <summary>
     /// Opens the entities in one transaction and passes them to the export service.
-    /// The transaction is committed only when the export succeeds; otherwise it is rolled back.
+    /// The transaction is committed only when the export ran (Ok, also with failed entities); otherwise it is rolled back.
     /// </summary>
     private static ExportResult ExportSelected(
         ITRExportService exportService, Database database, ObjectId[] ids, CancellationToken cancellationToken)

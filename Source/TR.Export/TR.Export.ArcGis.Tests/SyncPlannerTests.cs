@@ -65,6 +65,17 @@ public class SyncPlannerTests
     }
 
     [Fact]
+    public void Plan_KeepsRecordsOfKeptUids_WhenDeleteMissingIsTrue()
+    {
+        RemoteRecord[] remote = [new(7, UidA, "hash"), new(9, UidB, "hash")];
+        var deletes = DeletePolicy.All with { Keep = new HashSet<Guid> { UidA } };
+
+        var plan = SyncPlanner.Plan([], remote, deletes, ObjectIdField);
+
+        Assert.Equal([9L], plan.Edits.Deletes); // UidA's entity is still in the drawing; its feature just failed
+    }
+
+    [Fact]
     public void Plan_DeletesMissingAndDuplicateRecords_WhenDeleteMissingIsTrue()
     {
         RemoteRecord[] remote = [new(8, UidA, "hash"), new(7, UidA, "hash"), new(9, UidB, "hash")];

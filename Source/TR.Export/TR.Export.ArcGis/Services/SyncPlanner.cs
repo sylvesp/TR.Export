@@ -14,7 +14,10 @@ internal sealed record DeletePolicy(bool DeleteMissing, IReadOnlySet<Guid> Moved
 
     public static DeletePolicy All { get; } = new(true, new HashSet<Guid>());
 
-    public bool DeletesRecordOf(Guid uid) => DeleteMissing || MovedAway.Contains(uid);
+    /// <summary>Uids whose records are never deleted (see <see cref="SyncRequest.KeepUids"/>).</summary>
+    public IReadOnlySet<Guid> Keep { get; init; } = new HashSet<Guid>();
+
+    public bool DeletesRecordOf(Guid uid) => !Keep.Contains(uid) && (DeleteMissing || MovedAway.Contains(uid));
 }
 
 /// <summary>
@@ -23,7 +26,7 @@ internal sealed record DeletePolicy(bool DeleteMissing, IReadOnlySet<Guid> Moved
 /// <item>no record → add;</item>
 /// <item>record with a different content hash → update (on the record with the lowest object id);</item>
 /// <item>same content hash → unchanged;</item>
-/// <item>records without a local feature → delete as the <see cref="DeletePolicy"/> says;
+/// <item>records without a local feature → delete as the <see cref="DeletePolicy"/> says, never those it keeps;
 /// duplicate records of a uid → delete only with <see cref="DeletePolicy.DeleteMissing"/>.</item>
 /// </list>
 /// </summary>
