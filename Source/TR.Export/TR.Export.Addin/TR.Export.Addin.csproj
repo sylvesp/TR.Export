@@ -1,0 +1,82 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- net10: the installed Civil 3D 2026 update (25.1.179) runs on .NET 10 and its API DLLs reference System.Runtime 10.0. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- x64 binary; no <Platforms> restriction, so the solution's default "Any CPU" configuration builds it. -->
+    <PlatformTarget>x64</PlatformTarget>
+    <OutputType>Library</OutputType>
+    <RootNamespace>TR.Export.Addin</RootNamespace>
+    <AssemblyName>TR.Export.Addin</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Autodesk assemblies are loaded by the host; never copy them to the output folder.
+       AcadDir / C3DDir come from Directory.Build.props. -->
+  <ItemGroup>
+    <Reference Include="accoremgd">
+      <HintPath>$(AcadDir)accoremgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="acdbmgd">
+      <HintPath>$(AcadDir)acdbmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="acmgd">
+      <HintPath>$(AcadDir)acmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AecBaseMgd">
+      <HintPath>$(AcadDir)ACA\AecBaseMgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AeccDbMgd">
+      <HintPath>$(C3DDir)AeccDbMgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <!--
+    Development registration (the AutoCAD counterpart of a Revit .addin manifest): Debug builds write a
+    demand-load key under HKCU so that Civil 3D 2026 loads the add-in straight from the build output folder
+    at startup. Clean removes the key. Turn off with /p:RegisterAddin=false.
+      LOADCTRLS = 2: load at startup.  MANAGED = 1: .NET assembly.
+    AcadProductKey ACAD-9100:409 is Civil 3D 2026 English; check HKCU\Software\Autodesk\AutoCAD\R25.1 for other languages.
+  -->
+  <PropertyGroup>
+    <RegisterAddin Condition="'$(RegisterAddin)' == '' And '$(Configuration)' == 'Debug'">true</RegisterAddin>
+    <AcadProductKey Condition="'$(AcadProductKey)' == ''">ACAD-9100:409</AcadProductKey>
+    <AddinRegistryKey>HKCU\Software\Autodesk\AutoCAD\R25.1\$(AcadProductKey)\Applications\TRExportAddin</AddinRegistryKey>
+  </PropertyGroup>
+
+  <Target Name="RegisterAddin" AfterTargets="Build" Condition="'$(RegisterAddin)' == 'true'">
+    <Exec Command="reg add &quot;$(AddinRegistryKey)&quot; /v DESCRIPTION /t REG_SZ /d &quot;TR.Export add-in&quot; /f &gt; NUL" />
+    <Exec Command="reg add &quot;$(AddinRegistryKey)&quot; /v LOADER /t REG_SZ /d &quot;$(TargetPath)&quot; /f &gt; NUL" />
+    <Exec Command="reg add &quot;$(AddinRegistryKey)&quot; /v LOADCTRLS /t REG_DWORD /d 2 /f &gt; NUL" />
+    <Exec Command="reg add &quot;$(AddinRegistryKey)&quot; /v MANAGED /t REG_DWORD /d 1 /f &gt; NUL" />
+    <Message Importance="high" Text="TR.Export.Addin registered for Civil 3D 2026: $(TargetPath)" />
+  </Target>
+
+  <Target Name="UnregisterAddin" AfterTargets="Clean" Condition="'$(RegisterAddin)' == 'true'">
+    <Exec Command="reg delete &quot;$(AddinRegistryKey)&quot; /f &gt; NUL 2&gt;&amp;1" IgnoreExitCode="true" />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TR.Export.Db\TR.Export.Db.csproj" />
+  </ItemGroup>
+
+  <!-- Settings are read from the add-in's output folder (see AddinSettings). -->
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

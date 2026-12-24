@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- Civil 3D 2026 install location, shared by every project in the solution.
+       Override with /p:AcadDir=... or an AcadDir environment variable if installed elsewhere. -->
+  <PropertyGroup>
+    <AcadDir Condition="'$(AcadDir)' == ''">C:\Program Files\Autodesk\AutoCAD 2026\</AcadDir>
+    <C3DDir>$(AcadDir)C3D\</C3DDir>
+  </PropertyGroup>
+
+</Project>

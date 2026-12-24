@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="TR.Export.Addin/TR.Export.Addin.csproj" />
+  <Project Path="TR.Export.ArcGis.Tests/TR.Export.ArcGis.Tests.csproj" />
+  <Project Path="TR.Export.ArcGis/TR.Export.ArcGis.csproj" />
+  <Project Path="TR.Export.Db/TR.Export.Db.csproj" />
+</Solution>
